@@ -13,7 +13,8 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
 
 	opts := pkg.TransportOpts{
-		ListenAddr: "127.0.0.1:8000",
+		ListenPort: "8000",
+		ListenAddr: "127.0.0.1",
 		Decoder:    pkg.DefaultDecoder{},
 	}
 	server := centralserver.NewCentralServer(opts)

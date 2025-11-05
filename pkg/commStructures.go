@@ -22,5 +22,6 @@ type ChunkRequestToPeer struct {
 
 type RegisterSeeder struct {
 	FileId   string
+	PeerPort string
 	PeerAddr string
 }

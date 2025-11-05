@@ -110,7 +110,7 @@ func (c *CentralServer) registerSeeder(msg pkg.RegisterSeeder) error {
 		// Check if the peer is already in the list
 		peerExists := false
 		for _, peer := range chunkMetadata.PeersWithChunk {
-			if peer == msg.PeerAddr {
+			if peer.Addr == msg.PeerAddr && peer.Port == msg.PeerPort {
 				peerExists = true
 				break
 			}
@@ -118,7 +118,13 @@ func (c *CentralServer) registerSeeder(msg pkg.RegisterSeeder) error {
 
 		// If the peer is not in the list, add it
 		if !peerExists {
-			chunkMetadata.PeersWithChunk = append(chunkMetadata.PeersWithChunk, msg.PeerAddr)
+			chunkMetadata.PeersWithChunk = append(
+				chunkMetadata.PeersWithChunk,
+				pkg.PeerMetadata{
+					Addr: msg.PeerAddr,
+					Port: msg.PeerPort,
+				},
+			)
 		}
 	}
 

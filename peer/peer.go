@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"tarun-kavipurapu/p2p-transfer/pkg"
@@ -21,6 +23,7 @@ type PeerServer struct {
 	centralServerPeer  pkg.Peer
 	fileMetaDataInfo   map[string]*pkg.FileMetaData //fileId-->metaData
 	Transport          pkg.Transport
+	peerServPort       string
 	peerServAddr       string
 	cServerAddr        string
 	store              Store
@@ -40,6 +43,7 @@ func NewPeerServer(opts pkg.TransportOpts, cServerAddr string) *PeerServer {
 	transport := pkg.NewTCPTransport(opts)
 	peerServer := &PeerServer{
 		peers:              make(map[string]pkg.Peer),
+		peerServPort:       transport.ListenPort,
 		peerServAddr:       transport.ListenAddr,
 		peerLock:           sync.Mutex{},
 		Transport:          transport,
@@ -51,14 +55,17 @@ func NewPeerServer(opts pkg.TransportOpts, cServerAddr string) *PeerServer {
 	}
 	transport.OnPeer = peerServer.OnPeer
 
-	log.Printf("[PeerServer] Initialized with address: %s", peerServer.peerServAddr)
+	log.Printf("[PeerServer] Initialized with address: %s:%s", peerServer.peerServAddr, peerServer.peerServPort)
 	return peerServer
 }
 
 func (p *PeerServer) loop() {
-	defer func() {
+	defer func() { // Run this function when loop() exits
 		log.Printf("[PeerServer] Stopping due to error or quit action")
-		p.Transport.Close()
+		err := p.Transport.Close()
+		if err != nil {
+			log.Printf("[PeerServer] Failed to stop the server gracefully")
+		}
 	}()
 	log.Printf("[PeerServer] Starting main loop")
 	for {
@@ -93,7 +100,9 @@ func (p *PeerServer) handleMessage(from string, dataMsg *pkg.DataMessage) error 
 }
 
 func (p *PeerServer) SendChunkData(from string, v pkg.ChunkRequestToPeer) error {
-	filePath := fmt.Sprintf("/mnt/d/Devlopement/p2p-file-transfer/chunks-%s/%s/%s", p.peerServAddr, v.FileId, v.ChunkName)
+	baseDir := fmt.Sprintf("/Users/kentkent/p2p-transfer/cmd/peer-%s/chunks-%s", p.peerServPort, net.JoinHostPort(p.peerServAddr, p.peerServPort))
+	filePath := filepath.Join(baseDir, v.FileId, v.ChunkName)
+
 	log.Printf("[PeerServer] Sending chunk %d of file %s to %s", v.ChunkId, v.FileId, from)
 
 	file, err := os.Open(filePath)
@@ -101,7 +110,6 @@ func (p *PeerServer) SendChunkData(from string, v pkg.ChunkRequestToPeer) error 
 		return fmt.Errorf("failed to open chunk file: %w", err)
 	}
 	defer file.Close()
-
 	fileInfo, err := file.Stat()
 	if err != nil {
 		return fmt.Errorf("failed to get file info: %w", err)
@@ -194,14 +202,15 @@ func (p *PeerServer) RegisterFile(path string) error {
 		return fmt.Errorf("failed to hash file: %w", err)
 	}
 
-	dir := fmt.Sprintf("chunks-%s", p.peerServAddr)
+	fullPeerServAddr := net.JoinHostPort(p.peerServAddr, p.peerServPort)
+	dir := fmt.Sprintf("chunks-%s", fullPeerServAddr)
 	fileDirectory, err := p.store.createChunkDirectory(dir, hashString)
 	if err != nil {
 		return fmt.Errorf("failed to create chunk directory: %w", err)
 	}
 
 	const chunkSize = 1024 * 1024 * 4
-	err, chunkMap := p.store.divideToChunk(file, chunkSize, fileDirectory, p.peerServAddr)
+	err, chunkMap := p.store.divideToChunk(file, chunkSize, fileDirectory, p.peerServAddr, p.peerServPort)
 	if err != nil {
 		return fmt.Errorf("failed to process chunks: %w", err)
 	}
@@ -248,6 +257,7 @@ func (p *PeerServer) registerAsSeeder(fileId string) error {
 	registerMsg := pkg.DataMessage{
 		Payload: pkg.RegisterSeeder{
 			FileId:   fileId,
+			PeerPort: p.peerServPort,
 			PeerAddr: p.peerServAddr,
 		},
 	}

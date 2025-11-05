@@ -15,7 +15,8 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
 	//this is the ip adress which the peer is listening
 	opts := pkg.TransportOpts{
-		ListenAddr: "127.0.0.1:8001",
+		ListenPort: "8001",
+		ListenAddr: "127.0.0.1",
 		Decoder:    pkg.DefaultDecoder{},
 	}
 	p := peer.NewPeerServer(opts, "127.0.0.1:8000")
@@ -31,7 +32,7 @@ func main() {
 	}()
 
 	time.Sleep(1 * time.Second)
-	err := p.RegisterFile("/mnt/d/Devlopement/p2p-file-transfer/TestingFiles/test_image.tif")
+	err := p.RegisterFile("/Users/kentkent/p2p-transfer/TestingFiles/test_image.tif")
 	// err := p.RegisterFile("D:\\Devlopement\\go-network-Stream\\TestingFiles\\test_image.tif")
 	if err != nil {
 		log.Println("Error Register peer", err)

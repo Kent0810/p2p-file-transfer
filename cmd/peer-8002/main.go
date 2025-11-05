@@ -13,7 +13,8 @@ func main() {
 	log.SetOutput(os.Stdout)
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
 	opts := pkg.TransportOpts{
-		ListenAddr: "127.0.0.1:8002",
+		ListenPort: "8002",
+		ListenAddr: "127.0.0.1",
 		Decoder:    pkg.DefaultDecoder{},
 	}
 	p := peer.NewPeerServer(opts, "127.0.0.1:8000")

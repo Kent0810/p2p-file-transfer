@@ -94,7 +94,7 @@ func (s *Store) writeChunk(fileDirectory string, chunkIndex uint32, r io.Reader)
 	return nil
 }
 
-func (s *Store) divideToChunk(file *os.File, chunkSize int, fileDirectory string, peerServerAddr string) (error, map[uint32]*pkg.ChunkMetadata) {
+func (s *Store) divideToChunk(file *os.File, chunkSize int, fileDirectory string, peerServerAddr string, peerServerPort string) (error, map[uint32]*pkg.ChunkMetadata) {
 	buffer := make([]byte, chunkSize)
 	chunkMap := make(map[uint32]*pkg.ChunkMetadata) // Initialize the map
 	for i := uint32(1); ; i++ {
@@ -111,9 +111,12 @@ func (s *Store) divideToChunk(file *os.File, chunkSize int, fileDirectory string
 			return err, nil
 		}
 		chunkMetaData := pkg.ChunkMetadata{
-			ChunkHash:      chunkHash,
-			ChunkIndex:     i,
-			PeersWithChunk: []string{peerServerAddr},
+			ChunkHash:  chunkHash,
+			ChunkIndex: i,
+			PeersWithChunk: []pkg.PeerMetadata{{
+				Addr: peerServerAddr,
+				Port: peerServerPort,
+			}},
 		}
 		chunkMap[i] = &chunkMetaData
 

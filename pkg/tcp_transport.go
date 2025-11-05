@@ -48,6 +48,7 @@ func (p *TCPPeer) Send(b []byte) error {
 }
 
 type TransportOpts struct {
+	ListenPort string
 	ListenAddr string
 	// HandshakeFunc HandshakeFunc
 	Decoder Decoder
@@ -74,7 +75,7 @@ func NewTCPTransport(opts TransportOpts) *TCPTransport {
 // Addr implements the Transport interface return the address
 // the transport is accepting connections.
 func (t *TCPTransport) Addr() string {
-	return t.ListenAddr
+	return net.JoinHostPort(t.ListenAddr, t.ListenPort)
 }
 
 // Consume implements the Tranport interface, which will return read-only channel
@@ -103,14 +104,15 @@ func (t *TCPTransport) Dial(addr string, connType string) error {
 func (s *TCPTransport) ListenAndAccept(connType string) error {
 	var err error
 
-	s.listener, err = net.Listen("tcp", s.ListenAddr)
+	fullPeerServAddr := net.JoinHostPort(s.ListenAddr, s.ListenPort)
+	s.listener, err = net.Listen("tcp", fullPeerServAddr)
 	if err != nil {
 		return err
 	}
 
 	go s.startAcceptLoop(connType)
 
-	log.Printf("TCP transport listening on port: %s\n", s.ListenAddr)
+	log.Printf("TCP transport listening on port: %s\n", fullPeerServAddr)
 
 	return nil
 }

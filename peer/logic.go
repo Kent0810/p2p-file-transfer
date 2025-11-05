@@ -23,13 +23,14 @@ type ChunkStatus struct {
 type ChunkJob struct {
 	FileId     string
 	ChunkIndex uint32
+	PeerPort   string
 	PeerAddr   string
 	ChunkHash  string
 	p          *PeerServer
 }
 
 func (cj *ChunkJob) Execute() error {
-	return cj.p.fileRequest(cj.FileId, cj.ChunkIndex, cj.PeerAddr, cj.ChunkHash)
+	return cj.p.fileRequest(cj.FileId, cj.ChunkIndex, net.JoinHostPort(cj.PeerAddr, cj.PeerPort), cj.ChunkHash)
 }
 
 func (p *PeerServer) handleChunks(fileMetaData pkg.FileMetaData) error {
@@ -45,13 +46,14 @@ func (p *PeerServer) handleChunks(fileMetaData pkg.FileMetaData) error {
 	var wg sync.WaitGroup
 	for index, peerAddr := range chunkPeerAssign {
 		wg.Add(1)
-		go func(index uint32, peerAddr string) {
+		go func(index uint32, peerAddr pkg.PeerMetadata) {
 			defer wg.Done()
 			chunk := fileMetaData.ChunkInfo[index]
 			job := &ChunkJob{
 				FileId:     fileMetaData.FileId,
 				ChunkIndex: index,
-				PeerAddr:   peerAddr,
+				PeerAddr:   peerAddr.Addr,
+				PeerPort:   peerAddr.Port,
 				ChunkHash:  chunk.ChunkHash,
 				p:          p,
 			}
@@ -70,13 +72,13 @@ func (p *PeerServer) handleChunks(fileMetaData pkg.FileMetaData) error {
 	for result := range workerPool.Results() {
 		chunkJob := result.Job.(*ChunkJob)
 		if result.Err != nil {
-			log.Printf("[PeerServer] Failed to fetch chunk %d from peer %s: %v", chunkJob.ChunkIndex, chunkJob.PeerAddr, result.Err)
+			log.Printf("[PeerServer] Failed to fetch chunk %d from peer %s: %v", chunkJob.ChunkIndex, net.JoinHostPort(chunkJob.PeerAddr, chunkJob.PeerPort), result.Err)
 			lastError = result.Err
 		} else {
 			resultLock.Lock()
 			successfulChunks++
 			resultLock.Unlock()
-			log.Printf("[PeerServer] Fetched chunk %d/%d from peer %s", successfulChunks, numOfChunks, chunkJob.PeerAddr)
+			log.Printf("[PeerServer] Fetched chunk %d/%d from peer %s", successfulChunks, numOfChunks, net.JoinHostPort(chunkJob.PeerAddr, chunkJob.PeerPort))
 		}
 	}
 
@@ -87,7 +89,8 @@ func (p *PeerServer) handleChunks(fileMetaData pkg.FileMetaData) error {
 	}
 
 	log.Printf("[PeerServer] All %d chunks fetched successfully for file %s. Reassembling...", numOfChunks, fileMetaData.FileName)
-	err := p.store.ReassembleFile(fileMetaData.FileId, fileMetaData.FileName, fileMetaData.FileExtension, p.peerServAddr)
+
+	err := p.store.ReassembleFile(fileMetaData.FileId, fileMetaData.FileName, fileMetaData.FileExtension, net.JoinHostPort(p.peerServAddr, p.peerServPort))
 	if err != nil {
 		return fmt.Errorf("error reassembling file %s: %w", fileMetaData.FileName, err)
 	}
@@ -157,7 +160,7 @@ func (p *PeerServer) fileRequest(fileId string, chunkIndex uint32, peerAddr stri
 		return fmt.Errorf("failed to read file size from peer %s: %w", peerAddr, err)
 	}
 
-	baseDir := fmt.Sprintf("chunks-%s", p.peerServAddr)
+	baseDir := fmt.Sprintf("chunks-%s:%s", p.peerServAddr, p.peerServPort)
 	folderDirectory, err := p.store.createChunkDirectory(baseDir, fileId)
 	if err != nil {
 		return fmt.Errorf("failed to create chunk directory: %w", err)
@@ -186,22 +189,29 @@ func (p *PeerServer) fileRequest(fileId string, chunkIndex uint32, peerAddr stri
 
 	return nil
 }
-func assignChunks(fileMetaData pkg.FileMetaData) map[uint32]string {
-	chunkPeerAssign := make(map[uint32]string) //chunkIndex->peer
-	peerLoad := make(map[string]uint32)        //peerId ->number of chunks
+func assignChunks(fileMetaData pkg.FileMetaData) map[uint32]pkg.PeerMetadata {
+	chunkPeerAssign := make(map[uint32]pkg.PeerMetadata) // chunkIndex -> peer
+	peerLoad := make(map[string]uint32)                  // peerKey -> number of chunks
 
 	for index, chunkInfo := range fileMetaData.ChunkInfo {
 		peers := chunkInfo.PeersWithChunk
-		if len(peers) > 0 {
-			minPeer := peers[0]
-			for _, peer := range peers {
-				if peerLoad[peer] < peerLoad[minPeer] {
-					minPeer = peer
-				}
-			}
-			peerLoad[minPeer]++
-			chunkPeerAssign[index] = minPeer
+		if len(peers) == 0 {
+			continue
 		}
+
+		minPeer := peers[0]
+		minKey := fmt.Sprintf("%s:%s", minPeer.Addr, minPeer.Port)
+
+		for _, peer := range peers {
+			key := fmt.Sprintf("%s:%s", peer.Addr, peer.Port)
+			if peerLoad[key] < peerLoad[minKey] {
+				minPeer = peer
+				minKey = key
+			}
+		}
+
+		peerLoad[minKey]++
+		chunkPeerAssign[uint32(index)] = minPeer
 	}
 
 	return chunkPeerAssign

@@ -1,18 +1,14 @@
 package pkg
 
-import "time"
-
 type PeerMetadata struct {
-	PeerId     string
-	Addr       string
-	Port       uint16
-	LastActive time.Time
+	Addr string
+	Port string
 }
 
 type ChunkMetadata struct {
 	ChunkHash      string
 	ChunkIndex     uint32
-	PeersWithChunk []string //here peers adress should be server adress of the peer
+	PeersWithChunk []PeerMetadata //here peers adress should be server adress of the peer
 }
 type FileMetaData struct {
 	FileId        string //this is nothing but file hash
